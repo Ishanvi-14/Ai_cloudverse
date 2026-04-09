@@ -2,6 +2,37 @@ AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: Real-Time Organ Donation Match & Allocation System
 
+# ─── Parameters ───────────────────────────────────────────────────────────────
+Parameters:
+  AwsAccessKeyId:
+    Type: String
+    Default: AKIASR7KPPD5DARIJMMK
+
+  AwsSecretAccessKey:
+    Type: String
+    Default: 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
+
+  AwsRegion:
+    Type: String
+    Default: ap-south-1
+
+  GroqApiKey:
+    Type: String
+    Default: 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
+
+  DonorsTableName:
+    Type: String
+    Default: Donors
+
+  RecipientsTableName:
+    Type: String
+    Default: Recipients
+
+  AllocationsTableName:
+    Type: String
+    Default: Allocations
+
+# ─── Globals ──────────────────────────────────────────────────────────────────
 Globals:
   Function:
     Runtime: nodejs20.x
@@ -10,18 +41,22 @@ Globals:
     CodeUri: ../lambda/
     Environment:
       Variables:
-        DONORS_TABLE:      !Ref DonorsTable
-        RECIPIENTS_TABLE:  !Ref RecipientsTable
-        ALLOCATIONS_TABLE: !Ref AllocationsTable
+        AWS_ACCESS_KEY_ID: !Ref AwsAccessKeyId
+        AWS_SECRET_ACCESS_KEY: !Ref AwsSecretAccessKey
+        APP_AWS_REGION: !Ref AwsRegion
+        GROQ_API_KEY: !Ref GroqApiKey
+        DONORS_TABLE: !Ref DonorsTableName
+        RECIPIENTS_TABLE: !Ref RecipientsTableName
+        ALLOCATIONS_TABLE: !Ref AllocationsTableName
 
 Resources:
 
-  # ─── DynamoDB Tables ──────────────────────────────────────────────────────────
+  # ─── DynamoDB Tables ────────────────────────────────────────────────────────
 
   DonorsTable:
     Type: AWS::DynamoDB::Table
     Properties:
-      TableName: !Sub "${AWS::StackName}-Donors"
+      TableName: !Ref DonorsTableName
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions:
         - { AttributeName: donorId, AttributeType: S }
@@ -31,7 +66,7 @@ Resources:
   RecipientsTable:
     Type: AWS::DynamoDB::Table
     Properties:
-      TableName: !Sub "${AWS::StackName}-Recipients"
+      TableName: !Ref RecipientsTableName
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions:
         - { AttributeName: recipientId, AttributeType: S }
@@ -41,76 +76,14 @@ Resources:
   AllocationsTable:
     Type: AWS::DynamoDB::Table
     Properties:
-      TableName: !Sub "${AWS::StackName}-Allocations"
+      TableName: !Ref AllocationsTableName
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions:
         - { AttributeName: allocationId, AttributeType: S }
       KeySchema:
         - { AttributeName: allocationId, KeyType: HASH }
 
-  # ─── Lambda Functions ─────────────────────────────────────────────────────────
-
-  AddDonorFunction:
-    Type: AWS::Serverless::Function
-    Properties:
-      Handler: addDonor.handler
-      Policies: [AmazonDynamoDBFullAccess]
-      Events:
-        Api: { Type: Api, Properties: { Path: /addDonor, Method: POST, RestApiId: !Ref OrganApi } }
-
-  AddRecipientFunction:
-    Type: AWS::Serverless::Function
-    Properties:
-      Handler: addRecipient.handler
-      Policies: [AmazonDynamoDBFullAccess]
-      Events:
-        Api: { Type: Api, Properties: { Path: /addRecipient, Method: POST, RestApiId: !Ref OrganApi } }
-
-  GetDonorsFunction:
-    Type: AWS::Serverless::Function
-    Properties:
-      Handler: getDonors.handler
-      Policies: [AmazonDynamoDBReadOnlyAccess]
-      Events:
-        Api: { Type: Api, Properties: { Path: /getDonors, Method: GET, RestApiId: !Ref OrganApi } }
-
-  GetRecipientsFunction:
-    Type: AWS::Serverless::Function
-    Properties:
-      Handler: getRecipients.handler
-      Policies: [AmazonDynamoDBReadOnlyAccess]
-      Events:
-        Api: { Type: Api, Properties: { Path: /getRecipients, Method: GET, RestApiId: !Ref OrganApi } }
-
-  GetAllocationsFunction:
-    Type: AWS::Serverless::Function
-    Properties:
-      Handler: getAllocations.handler
-      Policies: [AmazonDynamoDBReadOnlyAccess]
-      Events:
-        Api: { Type: Api, Properties: { Path: /allocations, Method: GET, RestApiId: !Ref OrganApi } }
-
-  AllocateOrganFunction:
-    Type: AWS::Serverless::Function
-    Properties:
-      Handler: allocateOrgan.handler
-      Policies: [AmazonDynamoDBFullAccess]
-      Events:
-        Api: { Type: Api, Properties: { Path: /allocateOrgan, Method: POST, RestApiId: !Ref OrganApi } }
-
-  ExpiryCheckerFunction:
-    Type: AWS::Serverless::Function
-    Properties:
-      Handler: expiryChecker.handler
-      Policies: [AmazonDynamoDBFullAccess]
-      Events:
-        Schedule:
-          Type: Schedule
-          Properties:
-            Schedule: rate(15 minutes)
-            Description: Automatically expire stale organ donors
-
-  # ─── API Gateway ──────────────────────────────────────────────────────────────
+  # ─── API Gateway ────────────────────────────────────────────────────────────
 
   OrganApi:
     Type: AWS::Serverless::Api
@@ -121,10 +94,143 @@ Resources:
         AllowHeaders: "'Content-Type,Authorization'"
         AllowOrigin: "'*'"
 
+  # ─── Lambda Functions ───────────────────────────────────────────────────────
+
+  AddDonorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: organ-donation-addDonor
+      Handler: addDonor.handler
+      Description: POST /addDonor — stores a new donor with expiry time
+      Policies:
+        - AmazonDynamoDBFullAccess
+      Events:
+        Api:
+          Type: Api
+          Properties:
+            Path: /addDonor
+            Method: POST
+            RestApiId: !Ref OrganApi
+
+  AddRecipientFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: organ-donation-addRecipient
+      Handler: addRecipient.handler
+      Description: POST /addRecipient — adds a recipient to the waiting list
+      Policies:
+        - AmazonDynamoDBFullAccess
+      Events:
+        Api:
+          Type: Api
+          Properties:
+            Path: /addRecipient
+            Method: POST
+            RestApiId: !Ref OrganApi
+
+  GetDonorsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: organ-donation-getDonors
+      Handler: getDonors.handler
+      Description: GET /getDonors — returns all donors
+      Policies:
+        - AmazonDynamoDBReadOnlyAccess
+      Events:
+        Api:
+          Type: Api
+          Properties:
+            Path: /getDonors
+            Method: GET
+            RestApiId: !Ref OrganApi
+
+  GetRecipientsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: organ-donation-getRecipients
+      Handler: getRecipients.handler
+      Description: GET /getRecipients — returns all recipients
+      Policies:
+        - AmazonDynamoDBReadOnlyAccess
+      Events:
+        Api:
+          Type: Api
+          Properties:
+            Path: /getRecipients
+            Method: GET
+            RestApiId: !Ref OrganApi
+
+  GetAllocationsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: organ-donation-getAllocations
+      Handler: getAllocations.handler
+      Description: GET /allocations — returns all allocations
+      Policies:
+        - AmazonDynamoDBReadOnlyAccess
+      Events:
+        Api:
+          Type: Api
+          Properties:
+            Path: /allocations
+            Method: GET
+            RestApiId: !Ref OrganApi
+
+  AllocateOrganFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: organ-donation-allocateOrgan
+      Handler: allocateOrgan.handler
+      Description: POST /allocateOrgan — runs the matching engine
+      Policies:
+        - AmazonDynamoDBFullAccess
+      Events:
+        Api:
+          Type: Api
+          Properties:
+            Path: /allocateOrgan
+            Method: POST
+            RestApiId: !Ref OrganApi
+
+  ExpiryCheckerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: organ-donation-expiryChecker
+      Handler: expiryChecker.handler
+      Description: Scheduled — marks stale donors as expired every 15 minutes
+      Policies:
+        - AmazonDynamoDBFullAccess
+      Events:
+        Schedule:
+          Type: Schedule
+          Properties:
+            Schedule: rate(15 minutes)
+            Description: Automatically expire stale organ donors
+            Enabled: true
+
+# ─── Outputs ──────────────────────────────────────────────────────────────────
 Outputs:
   ApiUrl:
-    Description: "Paste this into NEXT_PUBLIC_API_URL in your .env.local"
-    Value: !Sub "https://${OrganApi}.execute-api.${AWS::Region}.amazonaws.com/prod"
+    Description: "Base API URL — set this as NEXT_PUBLIC_API_URL in your .env"
+    Value: !Sub "https://${OrganApi}.execute-api.${AwsRegion}.amazonaws.com/prod"
+
+  AddDonorEndpoint:
+    Value: !Sub "https://${OrganApi}.execute-api.${AwsRegion}.amazonaws.com/prod/addDonor"
+
+  AddRecipientEndpoint:
+    Value: !Sub "https://${OrganApi}.execute-api.${AwsRegion}.amazonaws.com/prod/addRecipient"
+
+  GetDonorsEndpoint:
+    Value: !Sub "https://${OrganApi}.execute-api.${AwsRegion}.amazonaws.com/prod/getDonors"
+
+  GetRecipientsEndpoint:
+    Value: !Sub "https://${OrganApi}.execute-api.${AwsRegion}.amazonaws.com/prod/getRecipients"
+
+  GetAllocationsEndpoint:
+    Value: !Sub "https://${OrganApi}.execute-api.${AwsRegion}.amazonaws.com/prod/allocations"
+
+  AllocateOrganEndpoint:
+    Value: !Sub "https://${OrganApi}.execute-api.${AwsRegion}.amazonaws.com/prod/allocateOrgan"
 
   DonorsTableName:
     Value: !Ref DonorsTable
